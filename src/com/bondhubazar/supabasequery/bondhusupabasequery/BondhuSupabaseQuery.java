@@ -1,31 +1,44 @@
 
 package com.bondhubazar.supabasequery.bondhusupabasequery;
 
+// ==========================================
+// Android Imports
+// ==========================================
+
 import android.os.Handler;
 import android.os.Looper;
-
-import com.google.appinventor.components.annotations.DesignerComponent;
-import com.google.appinventor.components.annotations.SimpleFunction;
-import com.google.appinventor.components.annotations.SimpleEvent;
-import com.google.appinventor.components.common.ComponentCategory;
-import com.google.appinventor.components.runtime.AndroidNonvisibleComponent;
-import com.google.appinventor.components.runtime.ComponentContainer;
-import com.google.appinventor.components.runtime.EventDispatcher;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+// ==========================================
+// App Inventor Extension Imports
+// ==========================================
+
+import com.google.appinventor.components.annotations.Extension;
+import com.google.appinventor.components.annotations.DesignerComponent;
+import com.google.appinventor.components.annotations.SimpleFunction;
+import com.google.appinventor.components.annotations.SimpleEvent;
+
+import com.google.appinventor.components.common.ComponentCategory;
+
+import com.google.appinventor.components.runtime.AndroidNonvisibleComponent;
+import com.google.appinventor.components.runtime.ComponentContainer;
+import com.google.appinventor.components.runtime.EventDispatcher;
+
+// ==========================================
+// Extension Information
+// ==========================================
+
+@Extension
 @DesignerComponent(
         version = 1,
         description = "Bondhu Bazar Supabase Dynamic Query Extension",
@@ -34,234 +47,328 @@ import java.util.concurrent.Executors;
         iconName = "images/extension.png"
 )
 
-public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
+public class BondhuSupabaseQuery
+        extends AndroidNonvisibleComponent {
 
+    // ======================================
     // Main Thread Handler
+    // ======================================
+
     private final Handler handler =
             new Handler(Looper.getMainLooper());
 
-    // Network-এর কাজ Background-এ হবে
+    // ======================================
+    // Background Thread
+    // ======================================
+
     private final ExecutorService executor =
             Executors.newSingleThreadExecutor();
 
-    // Supabase URL
+    // ======================================
+    // Supabase Configuration
+    // ======================================
+
     private String supabaseUrl = "";
-
-    // Supabase Anon / Publishable Key
     private String apiKey = "";
-
-    // Table Name
     private String tableName = "";
 
-    // Select Columns
+    // ======================================
+    // Query Configuration
+    // ======================================
+
     private String selectColumns = "*";
 
-    // Filter
     private String filterColumn = "";
     private String filterValue = "";
     private String filterOperator = "eq";
 
-    // Sorting
     private String orderColumn = "";
     private boolean orderAscending = true;
 
-    // Limit
     private int limit = 100;
-
-    // Offset
     private int offset = 0;
 
-    // Initialize
+    // ======================================
+    // Constructor
+    // ======================================
+
     public BondhuSupabaseQuery(ComponentContainer container) {
         super(container.$form());
     }
 
-    // =====================================
-    // ১. Supabase Initialize
-    // =====================================
+    // ======================================
+    // 1. Initialize Supabase
+    // ======================================
 
-    @SimpleFunction(description = "Supabase URL এবং API Key সেট করবে")
+    @SimpleFunction(
+            description = "Supabase URL এবং Public API Key সেট করবে"
+    )
     public void InitializeSupabase(
             String projectUrl,
             String publicKey) {
 
-        supabaseUrl = projectUrl.trim();
+        if (projectUrl == null || publicKey == null ||
+                projectUrl.trim().isEmpty() ||
+                publicKey.trim().isEmpty()) {
 
+            QueryError("Supabase URL অথবা API Key খালি");
+            return;
+        }
+
+        supabaseUrl = projectUrl.trim();
         apiKey = publicKey.trim();
 
-        if (!supabaseUrl.endsWith("/")) {
-            supabaseUrl += "/";
+        while (supabaseUrl.endsWith("/")) {
+            supabaseUrl =
+                    supabaseUrl.substring(
+                            0, supabaseUrl.length() - 1
+                    );
         }
 
         ClientInitialized();
     }
 
-    // =====================================
-    // ২. Table সেট করা
-    // =====================================
+    // ======================================
+    // 2. Set Table
+    // ======================================
 
-    @SimpleFunction(description = "Supabase Table নির্ধারণ করবে")
+    @SimpleFunction(
+            description = "Supabase Table নির্ধারণ করবে"
+    )
     public void SetTable(String table) {
+
+        if (table == null || table.trim().isEmpty()) {
+            QueryError("Table Name খালি");
+            return;
+        }
 
         tableName = table.trim();
 
         TableSet(tableName);
     }
 
-    // =====================================
-    // ৩. Select Column সেট করা
-    // =====================================
+    // ======================================
+    // 3. Set Select Columns
+    // ======================================
 
-    @SimpleFunction(description = "কোন Column থেকে Data আসবে সেট করবে")
+    @SimpleFunction(
+            description = "কোন Column থেকে Data আসবে সেট করবে"
+    )
     public void SetSelectColumns(String columns) {
+
+        if (columns == null || columns.trim().isEmpty()) {
+            QueryError("Select Column খালি");
+            return;
+        }
 
         selectColumns = columns.trim();
 
         ColumnsSet(selectColumns);
     }
 
-    // =====================================
-    // ৪. Filter সেট করা
-    // =====================================
+    // ======================================
+    // 4. Set Filter
+    // ======================================
 
-    @SimpleFunction(description = "Column অনুযায়ী Filter সেট করবে")
+    @SimpleFunction(
+            description = "Column অনুযায়ী Filter সেট করবে"
+    )
     public void SetFilter(
             String column,
             String operator,
             String value) {
 
+        if (column == null || column.trim().isEmpty() ||
+                operator == null || value == null) {
+
+            QueryError("Filter-এর তথ্য সঠিক নয়");
+            return;
+        }
+
+        String op = operator.trim().toLowerCase();
+
+        if (!isValidOperator(op)) {
+            QueryError("Invalid Filter Operator: " + op);
+            return;
+        }
+
         filterColumn = column.trim();
-
-        filterOperator = operator.trim();
-
+        filterOperator = op;
         filterValue = value;
 
-        FilterSet(column, operator, value);
+        FilterSet(
+                filterColumn,
+                filterOperator,
+                filterValue
+        );
     }
 
-    // =====================================
-    // ৫. Sorting সেট করা
-    // =====================================
+    // ======================================
+    // 5. Set Sorting
+    // ======================================
 
-    @SimpleFunction(description = "Data Sorting সেট করবে")
+    @SimpleFunction(
+            description = "Data Ascending অথবা Descending সাজাবে"
+    )
     public void SetOrder(
             String column,
             boolean ascending) {
 
-        orderColumn = column.trim();
+        if (column == null || column.trim().isEmpty()) {
+            QueryError("Order Column খালি");
+            return;
+        }
 
+        orderColumn = column.trim();
         orderAscending = ascending;
     }
 
-    // =====================================
-    // ৬. Limit সেট করা
-    // =====================================
+    // ======================================
+    // 6. Set Limit
+    // ======================================
 
-    @SimpleFunction(description = "Data Limit সেট করবে")
+    @SimpleFunction(
+            description = "কতগুলি Row আনবে সেট করবে"
+    )
     public void SetLimit(int value) {
 
         limit = Math.max(1, Math.min(value, 1000));
     }
 
-    // =====================================
-    // ৭. Offset সেট করা
-    // =====================================
+    // ======================================
+    // 7. Set Offset
+    // ======================================
 
-    @SimpleFunction(description = "Data Offset সেট করবে")
+    @SimpleFunction(
+            description = "কত নম্বর Row থেকে শুরু হবে সেট করবে"
+    )
     public void SetOffset(int value) {
 
         offset = Math.max(0, value);
     }
 
-    // =====================================
-    // ৮. সব Filter মুছে ফেলা
-    // =====================================
+    // ======================================
+    // 8. Clear Filters
+    // ======================================
 
-    @SimpleFunction(description = "Query Filter পরিষ্কার করবে")
+    @SimpleFunction(
+            description = "শুধু Query Filter পরিষ্কার করবে"
+    )
     public void ClearFilters() {
 
         filterColumn = "";
-
         filterValue = "";
-
         filterOperator = "eq";
+    }
 
-        orderColumn = "";
+    // ======================================
+    // 9. Clear All Query Settings
+    // ======================================
 
-        orderAscending = true;
+    @SimpleFunction(
+            description = "সব Query Settings Default করবে"
+    )
+    public void ResetQuerySettings() {
 
         selectColumns = "*";
 
-        limit = 100;
+        filterColumn = "";
+        filterValue = "";
+        filterOperator = "eq";
 
+        orderColumn = "";
+        orderAscending = true;
+
+        limit = 100;
         offset = 0;
     }
 
-    // =====================================
-    // ৯. সব Row নেওয়া
-    // =====================================
+    // ======================================
+    // 10. Get All Rows
+    // ======================================
 
-    @SimpleFunction(description = "Table থেকে সব Row আনবে")
+    @SimpleFunction(
+            description = "Table থেকে সব Row আনবে"
+    )
     public void GetAllRows() {
 
-        ExecuteQuery("");
+        ExecuteQuery("", selectColumns, limit, offset, false);
     }
 
-    // =====================================
-    // ১০. ID অনুযায়ী Data নেওয়া
-    // =====================================
+    // ======================================
+    // 11. Get Data By ID
+    // ======================================
 
-    @SimpleFunction(description = "ID অনুযায়ী Data আনবে")
+    @SimpleFunction(
+            description = "ID অনুযায়ী Data আনবে"
+    )
     public void GetDataByID(
             String idColumn,
             String idValue) {
 
-        String filter = idColumn + "=eq." + encode(idValue);
-
-        ExecuteQuery(filter);
+        ExecuteQuery(
+                idColumn,
+                "eq",
+                idValue,
+                selectColumns,
+                limit,
+                offset,
+                false
+        );
     }
 
-    // =====================================
-    // ১১. Column অনুযায়ী Data নেওয়া
-    // =====================================
+    // ======================================
+    // 12. Get Data By Column
+    // ======================================
 
-    @SimpleFunction(description = "Column Value অনুযায়ী Row আনবে")
+    @SimpleFunction(
+            description = "Column Value অনুযায়ী Row আনবে"
+    )
     public void GetDataByColumn(
             String column,
             String value) {
 
-        String filter = column + "=eq." + encode(value);
-
-        ExecuteQuery(filter);
+        ExecuteQuery(
+                column,
+                "eq",
+                value,
+                selectColumns,
+                limit,
+                offset,
+                false
+        );
     }
 
-    // =====================================
-    // ১২. নির্দিষ্ট Column-এর Value নেওয়া
-    // =====================================
+    // ======================================
+    // 13. Get Single Value
+    // ======================================
 
-    @SimpleFunction(description = "ID অনুযায়ী নির্দিষ্ট Column-এর Value আনবে")
+    @SimpleFunction(
+            description = "ID অনুযায়ী নির্দিষ্ট Column-এর Value আনবে"
+    )
     public void GetSingleValue(
             String idColumn,
             String idValue,
             String targetColumn) {
 
-        String filter =
-                idColumn + "=eq." + encode(idValue);
-
-        String oldColumns = selectColumns;
-
-        selectColumns = targetColumn;
-
-        ExecuteQuery(filter, true);
-
-        selectColumns = oldColumns;
+        ExecuteQuery(
+                idColumn,
+                "eq",
+                idValue,
+                targetColumn,
+                1,
+                0,
+                false
+        );
     }
 
-    // =====================================
-    // ১৩. Row Index অনুযায়ী Data
-    // =====================================
+    // ======================================
+    // 14. Get Row By Index
+    // ======================================
 
-    @SimpleFunction(description = "Offset অনুযায়ী একটি Row আনবে")
+    @SimpleFunction(
+            description = "Index অনুযায়ী একটি Row আনবে"
+    )
     public void GetRowByIndex(int rowIndex) {
 
         if (rowIndex < 0) {
@@ -269,45 +376,74 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
             return;
         }
 
-        String oldLimit = String.valueOf(limit);
-        String oldOffset = String.valueOf(offset);
-
-        limit = 1;
-        offset = rowIndex;
-
-        ExecuteQuery("");
-
-        limit = Integer.parseInt(oldLimit);
-        offset = Integer.parseInt(oldOffset);
+        ExecuteQuery(
+                "",
+                selectColumns,
+                1,
+                rowIndex,
+                false
+        );
     }
 
-    // =====================================
-    // ১৪. একটি Column-এর সব Data
-    // =====================================
+    // ======================================
+    // 15. Get Column Data
+    // ======================================
 
-    @SimpleFunction(description = "একটি Column-এর সব Data আনবে")
+    @SimpleFunction(
+            description = "একটি Column-এর সব Data আনবে"
+    )
     public void GetColumnData(String column) {
 
-        String oldColumns = selectColumns;
+        if (column == null || column.trim().isEmpty()) {
+            QueryError("Column Name খালি");
+            return;
+        }
 
-        selectColumns = column;
-
-        ExecuteQuery("", true);
-
-        selectColumns = oldColumns;
+        ExecuteQuery(
+                "",
+                column.trim(),
+                limit,
+                offset,
+                true
+        );
     }
 
-    // =====================================
-    // ১৫. Query চালানো
-    // =====================================
-
-    private void ExecuteQuery(String extraFilter) {
-        ExecuteQuery(extraFilter, false);
-    }
+    // ======================================
+    // 16. Execute Query - Normal
+    // ======================================
 
     private void ExecuteQuery(
-            String extraFilter,
-            boolean singleColumnMode) {
+            String extraColumn,
+            String columns,
+            int queryLimit,
+            int queryOffset,
+            boolean columnMode) {
+
+        ExecuteQuery(
+                extraColumn,
+                "eq",
+                "",
+                columns,
+                queryLimit,
+                queryOffset,
+                columnMode
+        );
+    }
+
+    // ======================================
+    // 17. Execute Query - With Filter
+    // ======================================
+
+    private void ExecuteQuery(
+            String extraColumn,
+            String extraOperator,
+            String extraValue,
+            String columns,
+            int queryLimit,
+            int queryOffset,
+            boolean columnMode) {
+
+        // Configuration Validation
 
         if (supabaseUrl.isEmpty() || apiKey.isEmpty()) {
             QueryError("আগে InitializeSupabase করতে হবে");
@@ -319,29 +455,43 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
             return;
         }
 
-        final String currentTable = tableName;
+        if (columns == null || columns.trim().isEmpty()) {
+            QueryError("Select Column সঠিক নয়");
+            return;
+        }
 
-        final String currentColumns = selectColumns;
-
-        final String currentFilterColumn = filterColumn;
-
-        final String currentFilterValue = filterValue;
-
-        final String currentOperator = filterOperator;
-
-        final String currentOrder = orderColumn;
-
-        final boolean currentAscending = orderAscending;
-
-        final int currentLimit = limit;
-
-        final int currentOffset = offset;
+        // ==================================
+        // Query Configuration Snapshot
+        // ==================================
 
         final String currentUrl = supabaseUrl;
-
         final String currentKey = apiKey;
+        final String currentTable = tableName;
 
-        final boolean columnMode = singleColumnMode;
+        final String currentColumns = columns.trim();
+
+        final String currentFilterColumn = filterColumn;
+        final String currentFilterValue = filterValue;
+        final String currentOperator = filterOperator;
+
+        final String currentExtraColumn = extraColumn;
+        final String currentExtraOperator = extraOperator;
+        final String currentExtraValue = extraValue;
+
+        final String currentOrder = orderColumn;
+        final boolean currentAscending = orderAscending;
+
+        final int currentLimit =
+                Math.max(1, Math.min(queryLimit, 1000));
+
+        final int currentOffset =
+                Math.max(0, queryOffset);
+
+        final boolean currentColumnMode = columnMode;
+
+        // ==================================
+        // Background Network Request
+        // ==================================
 
         executor.execute(new Runnable() {
 
@@ -353,15 +503,20 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                 try {
 
                     String endpoint =
-                            currentUrl + "rest/v1/" +
-                            encodeTable(currentTable);
+                            currentUrl +
+                            "/rest/v1/" +
+                            encode(currentTable);
 
-                    StringBuilder query = new StringBuilder();
+                    StringBuilder query =
+                            new StringBuilder();
+
+                    // Select Columns
 
                     query.append("?select=")
                             .append(encode(currentColumns));
 
-                    // সাধারণ Filter
+                    // Normal Filter
+
                     if (!currentFilterColumn.isEmpty()) {
 
                         query.append("&")
@@ -372,14 +527,27 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                                 .append(encode(currentFilterValue));
                     }
 
-                    // ID / Column Query
-                    if (!extraFilter.isEmpty()) {
+                    // Extra Filter
+
+                    if (currentExtraColumn != null &&
+                            !currentExtraColumn.trim().isEmpty()) {
+
+                        if (!isValidOperator(currentExtraOperator)) {
+                            throw new Exception(
+                                    "Invalid Extra Filter Operator"
+                            );
+                        }
 
                         query.append("&")
-                                .append(extraFilter);
+                                .append(encode(currentExtraColumn))
+                                .append("=")
+                                .append(currentExtraOperator)
+                                .append(".")
+                                .append(encode(currentExtraValue));
                     }
 
                     // Sorting
+
                     if (!currentOrder.isEmpty()) {
 
                         query.append("&order=")
@@ -391,14 +559,20 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                     }
 
                     // Limit
+
                     query.append("&limit=")
                             .append(currentLimit);
 
                     // Offset
+
                     query.append("&offset=")
                             .append(currentOffset);
 
-                    URL url = new URL(endpoint + query);
+                    // Create URL
+
+                    URL url = new URL(
+                            endpoint + query.toString()
+                    );
 
                     connection =
                             (HttpURLConnection) url.openConnection();
@@ -406,11 +580,11 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                     connection.setRequestMethod("GET");
 
                     connection.setConnectTimeout(15000);
-
                     connection.setReadTimeout(15000);
 
                     connection.setRequestProperty(
-                            "apikey", currentKey
+                            "apikey",
+                            currentKey
                     );
 
                     connection.setRequestProperty(
@@ -419,8 +593,11 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                     );
 
                     connection.setRequestProperty(
-                            "Accept", "application/json"
+                            "Accept",
+                            "application/json"
                     );
+
+                    // Response Code
 
                     int responseCode =
                             connection.getResponseCode();
@@ -439,13 +616,21 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                                 connection.getErrorStream();
                     }
 
+                    // Read Response
+
                     String response =
                             readStream(inputStream);
 
+                    final String finalResponse = response;
+
+                    final int finalResponseCode = responseCode;
+
+                    // ==================================
+                    // Main Thread Event
+                    // ==================================
+
                     if (responseCode >= 200 &&
                             responseCode < 300) {
-
-                        final String finalResponse = response;
 
                         handler.post(new Runnable() {
 
@@ -458,7 +643,8 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                                         currentColumns
                                 );
 
-                                if (columnMode) {
+                                if (currentColumnMode) {
+
                                     ColumnDataReceived(
                                             finalResponse,
                                             currentColumns
@@ -470,8 +656,8 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                     } else {
 
                         final String error =
-                                "HTTP " + responseCode +
-                                " : " + response;
+                                "HTTP " + finalResponseCode +
+                                " : " + finalResponse;
 
                         handler.post(new Runnable() {
 
@@ -482,9 +668,12 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                         });
                     }
 
-                } catch (Exception e) {
+                } catch (final Exception e) {
 
-                    final String error = e.toString();
+                    final String error =
+                            e.getMessage() != null
+                                    ? e.getMessage()
+                                    : e.toString();
 
                     handler.post(new Runnable() {
 
@@ -504,9 +693,9 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
         });
     }
 
-    // =====================================
-    // ১৬. Response Read
-    // =====================================
+    // ======================================
+    // 18. Read Input Stream
+    // ======================================
 
     private String readStream(InputStream stream)
             throws Exception {
@@ -523,7 +712,8 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
                         )
                 );
 
-        StringBuilder result = new StringBuilder();
+        StringBuilder result =
+                new StringBuilder();
 
         String line;
 
@@ -536,9 +726,9 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
         return result.toString();
     }
 
-    // =====================================
-    // ১৭. URL Encode
-    // =====================================
+    // ======================================
+    // 19. URL Encode
+    // ======================================
 
     private String encode(String value) {
 
@@ -555,75 +745,148 @@ public class BondhuSupabaseQuery extends AndroidNonvisibleComponent {
         }
     }
 
-    private String encodeTable(String table) {
+    // ======================================
+    // 20. Validate Filter Operator
+    // ======================================
 
-        return encode(table);
+    private boolean isValidOperator(String operator) {
+
+        if (operator == null) {
+            return false;
+        }
+
+        return operator.equals("eq") ||
+                operator.equals("neq") ||
+                operator.equals("gt") ||
+                operator.equals("gte") ||
+                operator.equals("lt") ||
+                operator.equals("lte") ||
+                operator.equals("like") ||
+                operator.equals("ilike") ||
+                operator.equals("is");
     }
 
-    // =====================================
-    // ১৮. Events
-    // =====================================
+    // ======================================
+    // 21. Supabase Initialized Event
+    // ======================================
 
-    @SimpleEvent(description = "Supabase Initialize হলে")
+    @SimpleEvent(
+            description = "Supabase Initialize হলে"
+    )
     public void ClientInitialized() {
+
         EventDispatcher.dispatchEvent(
-                this, "ClientInitialized"
+                this,
+                "ClientInitialized"
         );
     }
 
-    @SimpleEvent(description = "Table Set হলে")
+    // ======================================
+    // 22. Table Set Event
+    // ======================================
+
+    @SimpleEvent(
+            description = "Table Set হলে"
+    )
     public void TableSet(String tableName) {
+
         EventDispatcher.dispatchEvent(
-                this, "TableSet", tableName
+                this,
+                "TableSet",
+                tableName
         );
     }
 
-    @SimpleEvent(description = "Column Set হলে")
+    // ======================================
+    // 23. Columns Set Event
+    // ======================================
+
+    @SimpleEvent(
+            description = "Columns Set হলে"
+    )
     public void ColumnsSet(String columns) {
+
         EventDispatcher.dispatchEvent(
-                this, "ColumnsSet", columns
+                this,
+                "ColumnsSet",
+                columns
         );
     }
 
-    @SimpleEvent(description = "Filter Set হলে")
+    // ======================================
+    // 24. Filter Set Event
+    // ======================================
+
+    @SimpleEvent(
+            description = "Filter Set হলে"
+    )
     public void FilterSet(
             String column,
             String operator,
             String value) {
 
         EventDispatcher.dispatchEvent(
-                this, "FilterSet",
-                column, operator, value
+                this,
+                "FilterSet",
+                column,
+                operator,
+                value
         );
     }
 
-    @SimpleEvent(description = "Query সফল হলে")
+    // ======================================
+    // 25. Query Success Event
+    // ======================================
+
+    @SimpleEvent(
+            description = "Supabase Query সফল হলে"
+    )
     public void QuerySuccess(
             String json,
             String tableName,
             String columns) {
 
         EventDispatcher.dispatchEvent(
-                this, "QuerySuccess",
-                json, tableName, columns
+                this,
+                "QuerySuccess",
+                json,
+                tableName,
+                columns
         );
     }
 
-    @SimpleEvent(description = "Column Data পাওয়া গেলে")
+    // ======================================
+    // 26. Column Data Event
+    // ======================================
+
+    @SimpleEvent(
+            description = "Column Data পাওয়া গেলে"
+    )
     public void ColumnDataReceived(
             String json,
             String columnName) {
 
         EventDispatcher.dispatchEvent(
-                this, "ColumnDataReceived",
-                json, columnName
+                this,
+                "ColumnDataReceived",
+                json,
+                columnName
         );
     }
 
-    @SimpleEvent(description = "Query Error হলে")
+    // ======================================
+    // 27. Query Error Event
+    // ======================================
+
+    @SimpleEvent(
+            description = "Supabase Query Error হলে"
+    )
     public void QueryError(String error) {
+
         EventDispatcher.dispatchEvent(
-                this, "QueryError", error
+                this,
+                "QueryError",
+                error
         );
     }
 }
